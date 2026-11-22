@@ -37,6 +37,7 @@ fi
 if [[ -n $qml_formatter ]]; then
   "$qml_formatter" -n Panel.qml >/dev/null
   "$qml_formatter" -n UsageChart.qml >/dev/null
+  "$qml_formatter" -n SmoothWheel.qml >/dev/null
   echo 'QML syntax: OK'
 else
   echo 'qmlformat unavailable: QML syntax check skipped.'

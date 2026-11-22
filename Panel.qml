@@ -344,7 +344,13 @@ Panel {
         flickableDirection: Flickable.VerticalFlick
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         function scrollPage(direction) {
+          smoothWheel.stop()
           contentY = Math.max(0, Math.min(contentHeight - height, contentY + direction * height * 0.8))
+        }
+        // Touchpad gain, precise steps and momentum: see SmoothWheel.qml.
+        SmoothWheel {
+          id: smoothWheel
+          flickable: scroller
         }
         Shortcut { sequence: "PgDown"; enabled: root.opened; onActivated: scroller.scrollPage(1) }
         Shortcut { sequence: "PgUp"; enabled: root.opened; onActivated: scroller.scrollPage(-1) }

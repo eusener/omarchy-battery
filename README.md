@@ -205,7 +205,7 @@ os testes Python e as verificações estáticas; a integração com o desktop pr
 ser conferida em uma sessão Omarchy.
 
 A raiz do repositório é o próprio pacote do plugin: `manifest.json`, `Panel.qml`,
-`Model.js`, `battery.py` e `i18n/`. Não há build, bibliotecas Python externas ou
+`SmoothWheel.qml`, `Model.js`, `battery.py` e `i18n/`. Não há build, bibliotecas Python externas ou
 instalador que edite sua configuração diretamente. Consulte [CONTRIBUTING.md](CONTRIBUTING.md)
 e [DESIGN.md](DESIGN.md) para contribuir.
 
