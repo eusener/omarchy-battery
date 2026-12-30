@@ -139,6 +139,14 @@ function profileLabel(name, tr) {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
+// Move between the panel's keyboard rows, stopping at the ends.
+function moveRow(rows, current, delta) {
+  if (!rows.length) return current
+  var index = rows.indexOf(current)
+  if (index < 0) return rows[0]
+  return rows[Math.max(0, Math.min(rows.length - 1, index + delta))]
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     clampIndex: clampIndex,
@@ -153,6 +161,7 @@ if (typeof module !== "undefined") {
     profileLabel: profileLabel,
     parsePalette: parsePalette,
     profileColor: profileColor,
-    localizeReading: localizeReading
+    localizeReading: localizeReading,
+    moveRow: moveRow
   }
 }

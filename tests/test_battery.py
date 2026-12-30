@@ -88,6 +88,25 @@ class BatteryTests(unittest.TestCase):
     def test_percentage_rejects_out_of_range(self):
         self.assertIsNone(self.read(capacity=101)[0]['percentage'])
 
+    def test_identity_follows_the_physical_battery(self):
+        base = dict(manufacturer='SMP', model_name='M1', serial_number='1204')
+        first = self.read(**base)[0]
+        self.assertEqual(first['battery_id'], self.read(**base, energy_full_design=1)[0]['battery_id'])
+        self.assertNotEqual(first['battery_id'], self.read(**dict(base, serial_number='776'))[0]['battery_id'])
+        self.assertNotIn('1204', first['battery_id'])
+        self.assertEqual(first['identity_fields'], 3)
+        self.assertEqual(self.read()[0]['battery_id'], 'BAT0')
+
+    def test_identical_batteries_installed_together_stay_apart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ('BAT0', 'BAT1'):
+                device = Path(directory) / name
+                device.mkdir()
+                (device / 'type').write_text('Battery')
+                (device / 'model_name').write_text('M1')
+            result = battery.collect(Path(directory))
+        self.assertEqual(len({device['battery_id'] for device in result}), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

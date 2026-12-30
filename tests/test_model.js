@@ -14,4 +14,12 @@ assert.equal(model.profileColor('performance', legacy), '#aa0000')
 assert.equal(model.profileColor('balanced', {}), '')
 assert.equal(model.profileColor('custom', modern), '')
 assert.deepEqual(model.parsePalette(null), {})
+const rows = ['profile', 'limit', 'auto']
+assert.equal(model.moveRow(rows, 'profile', 1), 'limit')
+assert.equal(model.moveRow(rows, 'auto', 1), 'auto')
+assert.equal(model.moveRow(rows, 'profile', -1), 'profile')
+assert.equal(model.moveRow(rows, 'once', 1), 'profile')
+// Older Omarchy versions do not report the limit, which hides the section.
+assert.notEqual(model.parseKeyValue('percentage\t49%\nstate\tcharging').limit_supported, '1')
+assert.equal(model.parseKeyValue('limit_supported\t1\nlimit_state\toff').limit_supported, '1')
 console.log('Profile palette colors: OK')
