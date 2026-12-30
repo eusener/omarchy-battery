@@ -24,7 +24,7 @@ Critério para `scripts/preview.sh`, que renderiza uma seção do painel fora da
 - [x] 2.4 Aplicar decisões por `omarchy-battery-limit` com trava e registro do evento; verificar com comando falso que duas instâncias agem uma vez, que `once` não é interrompido e que uma recusa mantém o estado lido
 - [x] 2.5 Adicionar ao painel estado, ligar/desligar, carga única, modo automático, motivo e erro, com teclado; verificar com `scripts/preview.sh` cada estado e com um comando falso que a instalação não altera o limite e que uma ação manual encerra o automático
 - [x] 2.6 Ocultar a seção sem suporte ou sem o comando; verificar com saída falsa sem os campos `limit_*`
-- [ ] 2.7 Conferir no notebook, com autorização do usuário, ligar, desligar e carga única; verificar que o painel coincide com `omarchy battery limit status` e que o limite volta ao desconectar o carregador
+- [x] 2.7 Conferir no notebook, com autorização do usuário, ligar, desligar e carga única; verificar que o painel coincide com `omarchy battery limit status` e que o limite volta ao desconectar o carregador
 - [x] 2.8 Documentar controle, regra, versão do Omarchy e relação com `tlp.conf` no `README.md`, com textos em `i18n/`; verificar com `bash scripts/check.sh`
 
 ## 3. Diagnóstico com IA
@@ -51,5 +51,5 @@ Critério para `scripts/preview.sh`, que renderiza uma seção do painel fora da
 
 ## 5. Integração
 
-- [ ] 5.1 Atualizar a versão em `manifest.json` e incluir os novos arquivos em `scripts/check.sh`; verificar que o script e a CI passam
-- [ ] 5.2 Fazer cópia da instalação local, atualizá-la e conferir em uma sessão real; aprovar se teclado, rolagem, os dois idiomas e dois monitores funcionarem e se a versão anterior voltar a ler seu histórico
+- [x] 5.1 Atualizar a versão em `manifest.json` e incluir os novos arquivos em `scripts/check.sh`; verificar que o script e a CI passam
+- [x] 5.2 Fazer cópia da instalação local, atualizá-la e conferir em uma sessão real; aprovar se teclado, rolagem, os dois idiomas e dois monitores funcionarem e se a versão anterior voltar a ler seu histórico
