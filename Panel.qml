@@ -7,7 +7,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
-import "UsageModel.js" as UsageModel
 
 Panel {
   id: root
@@ -20,6 +19,7 @@ Panel {
   property bool technicalDetails: false
   property var batteryDetails: []
   property var batteryUsage: ({})
+  property var batteryIds: ({})
   property bool usageLoaded: false
   property bool usageError: false
   property bool usageStorageError: false
@@ -47,6 +47,132 @@ Panel {
       Discharging: UPowerDeviceState.Discharging,
       FullyCharged: UPowerDeviceState.FullyCharged,
       PendingCharge: UPowerDeviceState.PendingCharge
+    }
+  }
+
+  // Hidden when the battery or this Omarchy version has no charge limit.
+  readonly property bool limitSupported: batteryInfo.limit_supported === "1"
+  // Stays off until a complete calibration passes on real hardware.
+  property bool calibrationReleased: false
+  readonly property bool calibrationShown: calibrationReleased
+    && (calibrationControl.status.missing !== "hardware" || calibrationControl.status.stuck === true)
+  readonly property var focusRows: {
+    var rows = ["profile"]
+    var shown = sectionNames()
+    for (var i = 0; i < shown.length; i++) rows = rows.concat(sections[shown[i]].rows)
+    return rows
+  }
+  property string focusRow: "profile"
+  property var sections: ({})
+
+  // Visible sections with keyboard rows, from top to bottom.
+  function sectionNames() {
+    var names = []
+    if (sections.limit && limitSupported) names.push("limit")
+    if (sections.calibration && calibrationShown) names.push("calibration")
+    if (sections.diagnosis) names.push("diagnosis")
+    return names
+  }
+
+  function sectionOf(row) {
+    var names = sectionNames()
+    for (var i = 0; i < names.length; i++) {
+      if (sections[names[i]].rows.indexOf(row) >= 0) return names[i]
+    }
+    return ""
+  }
+
+  function activateRow(row) {
+    var name = sectionOf(row)
+    if (name === "limit") limitControl.activate(row)
+    else if (name === "calibration") calibrationControl.activate(row)
+    else if (name === "diagnosis") diagnosisControl.activate(row)
+  }
+
+  // Scrolling with the keyboard slides rows under a mouse that is not moving;
+  // only a mouse that moved since then takes the cursor.
+  property var restingPointer: null
+  function pointerRests() {
+    var now = sections.pointer ? sections.pointer() : null
+    return !!(restingPointer && now && restingPointer.x === now.x && restingPointer.y === now.y)
+  }
+
+  function hoverRow(row) {
+    if (pointerRests()) return
+    restingPointer = null
+    cursorActive = true
+    focusRow = row
+  }
+
+  function moveCursor(dx, dy) {
+    restingPointer = sections.pointer ? sections.pointer() : null
+    if (dy !== 0) {
+      focusRow = Model.moveRow(focusRows, focusRow, dy)
+      revealRow()
+    } else if (focusRow === "profile") selectProfileByDelta(dx)
+  }
+
+  function activateCursor() {
+    if (focusRow === "profile") activateSelectedProfile()
+    else activateRow(focusRow)
+  }
+
+  // Keep the keyboard cursor inside the scrolled view.
+  function revealRow() {
+    if (!sections.reveal) return
+    if (focusRow === "profile") sections.reveal(null)
+    else if (sectionOf(focusRow) !== "") sections.reveal(sections[sectionOf(focusRow)].rowItem(focusRow))
+  }
+
+  function saveSetting(name, value) {
+    var change = {}
+    change[name] = value
+    root.settings = Object.assign({}, root.settings, change)
+    if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+  }
+
+  LimitControl {
+    id: limitControl
+    limitState: root.batteryInfo.limit_state || "off"
+    mode: root.setting("chargeLimitMode", "manual") === "auto" ? "auto" : "manual"
+    onModeRequested: function(mode) { root.saveSetting("chargeLimitMode", mode) }
+    locked: calibrationControl.running
+    onChanged: root.refresh()
+  }
+
+  CalibrationControl {
+    id: calibrationControl
+    released: root.calibrationReleased
+    onChanged: root.refresh()
+  }
+
+  DiagnosisControl {
+    id: diagnosisControl
+    language: Commons.I18n.language
+    limitMode: limitControl.mode
+  }
+
+  // When a step replaces its rows (confirm, preview, result), the cursor goes
+  // to the first row that took their place.
+  property string focusSection: ""
+  onFocusRowChanged: focusSection = sectionOf(focusRow)
+  onFocusRowsChanged: Qt.callLater(keepCursor)
+  function keepCursor() {
+    if (focusRow === "profile" || focusRows.indexOf(focusRow) >= 0) return
+    var shown = sectionNames().indexOf(focusSection) >= 0
+    var section = shown ? sections[focusSection] : null
+    focusRow = (section && section.rows[0]) || "profile"
+    // Once the new content has its size, show it from the start.
+    if (section) revealTimer.restart()
+  }
+
+  Timer {
+    id: revealTimer
+    interval: 50
+    onTriggered: {
+      if (!root.sections.reveal || root.sectionOf(root.focusRow) === "") return
+      root.restingPointer = root.sections.pointer()
+      root.sections.reveal(root.sections[root.sectionOf(root.focusRow)])
     }
   }
 
@@ -118,10 +244,6 @@ Panel {
   Component.onCompleted: refreshUsage()
   onDischargingChanged: Qt.callLater(refreshUsage)
 
-  function usageDuration(seconds) {
-    return UsageModel.duration(seconds, strings.t, Commons.I18n.formatNumber)
-  }
-
   function refresh() {
     if (!batteryPresent) return
 
@@ -162,8 +284,7 @@ Panel {
   }
 
   function togglePercentage() {
-    root.settings = Object.assign({}, root.settings, { showPercentage: !root.showPercentage })
-    if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+    saveSetting("showPercentage", !root.showPercentage)
   }
 
   ShellIpc {
@@ -191,6 +312,7 @@ Panel {
       var idx = profiles.indexOf(activeProfile)
       profileIndex = idx >= 0 ? idx : 0
       cursorActive = false
+      focusRow = "profile"
     }
   }
 
@@ -217,8 +339,11 @@ Panel {
           var result = JSON.parse(text)
           if (!result.devices || typeof result.devices !== "object" || Array.isArray(result.devices)) throw new Error("Invalid usage")
           root.batteryUsage = result.devices
+          root.batteryIds = result.batteries || ({})
           root.usageStorageError = result.storage_error === true
           root.usageError = false
+          calibrationControl.refresh()
+          limitControl.tick()
         } catch (e) { root.usageError = true }
         root.usageLoaded = true
       }
@@ -324,15 +449,16 @@ Panel {
       implicitHeight: column.implicitHeight
       onMoveRequested: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
-        if (dx !== 0) root.selectProfileByDelta(dx)
-        else if (dy !== 0) root.selectProfileByDelta(dy)
+        root.moveCursor(dx, dy)
       }
-      onActivateRequested: if (root.cursorActive) root.activateSelectedProfile()
+      onActivateRequested: if (root.cursorActive) root.activateCursor()
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(text, modifiers) {
         if (text.toLowerCase() === "d" && modifiers === Qt.NoModifier) root.technicalDetails = !root.technicalDetails
       }
+
+      HoverHandler { id: pointer }
 
       Flickable {
         id: scroller
@@ -347,6 +473,16 @@ Panel {
           smoothWheel.stop()
           contentY = Math.max(0, Math.min(contentHeight - height, contentY + direction * height * 0.8))
         }
+        function reveal(item) {
+          smoothWheel.stop()
+          if (!item) { contentY = 0; return }
+          var top = item.mapToItem(column, 0, 0).y
+          if (top < contentY) contentY = Math.max(0, top - Style.space(8))
+          else if (top + item.height > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, top - Style.space(8), top + item.height - height + Style.space(8)))
+        }
+        Component.onCompleted: root.sections = { limit: limitSection, calibration: calibrationSection, diagnosis: diagnosisSection, reveal: reveal,
+          pointer: function() { var at = pointer.point.scenePosition; return { x: at.x, y: at.y } } }
+        Component.onDestruction: root.sections = ({})
         // Touchpad gain, precise steps and momentum: see SmoothWheel.qml.
         SmoothWheel {
           id: smoothWheel
@@ -514,17 +650,36 @@ Panel {
                 verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
                 bordered: true
                 active: isActive
-                hasCursor: root.cursorActive && root.profileIndex === index
+                hasCursor: root.cursorActive && root.focusRow === "profile" && root.profileIndex === index
                 onClicked: root.setProfile(modelData)
                 onHovered: function(h) {
-                  if (h) {
-                    root.cursorActive = true
+                  if (h && !root.pointerRests()) {
+                    root.hoverRow("profile")
                     root.profileIndex = index
                   }
                 }
               }
             }
           }
+        }
+
+        PanelSeparator { visible: root.limitSupported; foreground: root.bar.foreground }
+        LimitSection {
+          id: limitSection
+          visible: root.limitSupported
+          width: parent.width
+          limitState: limitControl.limitState
+          end: root.reading(root.batteryInfo.limit_end) || ""
+          percentage: root.batteryFraction * 100
+          automatic: limitControl.automatic
+          decision: limitControl.decision
+          failed: limitControl.failed
+          busy: limitControl.busy
+          cursorRow: root.cursorActive ? root.focusRow : ""
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          onActivated: function(row) { root.activateRow(row) }
+          onRowHovered: function(row) { root.hoverRow(row) }
         }
 
         PanelSeparator { foreground: root.bar.foreground }
@@ -544,96 +699,19 @@ Panel {
           Column {
             id: deviceColumn
             required property var modelData
-            readonly property var usage: root.batteryUsage[modelData.name] || null
-            readonly property var usageAverage: UsageModel.average(usage)
+            readonly property var usage: root.batteryUsage[root.batteryIds[modelData.name] || modelData.name] || null
             width: column.width
             spacing: Style.space(16)
 
-            Column {
+            UsageSection {
               width: parent.width
-              spacing: Style.space(12)
-              PanelSectionHeader {
-                text: strings.t("usageTitle")
-                foreground: root.bar.foreground
-                fontFamily: root.bar.fontFamily
-              }
-              Text {
-                width: parent.width
-                text: root.usageError ? strings.t("usageError") : (root.usageStorageError ? strings.t("usageStorageError") : (!root.usageLoaded ? strings.t("usageLoading") : (!deviceColumn.usage ? (deviceColumn.modelData.percentage === null ? strings.t("usageNoPercentage") : strings.t("usageEmpty")) : (deviceColumn.usage.active ? strings.t("usageActive") : strings.t("usageCompleted")))))
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: root.bar.foreground
-                opacity: 0.65
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.bodySmall
-              }
-              Column {
-                visible: deviceColumn.usage !== null
-                width: parent.width
-                spacing: Style.space(12)
-                Row {
-                  width: parent.width
-                  spacing: Style.space(12)
-                  MetricCard {
-                    id: measuredCard
-                    width: (parent.width - parent.spacing) / 2
-                    height: Math.max(implicitHeight, averageCard.implicitHeight)
-                    label: strings.t("usageMeasured")
-                    value: deviceColumn.usage ? root.usageDuration(deviceColumn.usage.elapsed) : "—"
-                  }
-                  MetricCard {
-                    id: averageCard
-                    width: (parent.width - parent.spacing) / 2
-                    height: Math.max(implicitHeight, measuredCard.implicitHeight)
-                    label: strings.t("usageAverage")
-                    value: deviceColumn.usageAverage.count > 0 ? root.usageDuration(deviceColumn.usageAverage.seconds) : "—"
-                  }
-                }
-                Text {
-                  width: parent.width
-                  text: deviceColumn.usageAverage.count === 1 ? strings.t("usageAverageOne")
-                    : (deviceColumn.usageAverage.count > 1 ? strings.t("usageAverageMany").arg(Commons.I18n.formatNumber(deviceColumn.usageAverage.count, 0))
-                    : strings.t("usageAverageEmpty"))
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  color: root.bar.foreground
-                  opacity: 0.65
-                  font.family: root.bar.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-                DetailLine {
-                  label: strings.t("usageCharge")
-                  value: deviceColumn.usage ? strings.t("usageChargeRange").arg(Commons.I18n.formatNumber(deviceColumn.usage.start_percentage, 0)).arg(Commons.I18n.formatNumber(deviceColumn.usage.end_percentage, 0)) : "—"
-                }
-                Text {
-                  width: parent.width
-                  text: strings.t("usageAxes")
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  color: root.bar.foreground
-                  opacity: 0.65
-                  font.family: root.bar.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-                UsageChart {
-                  width: parent.width
-                  height: implicitHeight
-                  session: deviceColumn.usage
-                  foreground: root.bar.foreground
-                  fontFamily: root.bar.fontFamily
-                  accessibleLabel: strings.t("usageAxes")
-                }
-                Text {
-                  width: parent.width
-                  text: deviceColumn.usage && deviceColumn.usage.partial ? strings.t("usagePartial") : strings.t("usageNote")
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  color: root.bar.foreground
-                  opacity: 0.65
-                  font.family: root.bar.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-              }
+              session: deviceColumn.usage
+              loaded: root.usageLoaded
+              failed: root.usageError
+              storageFailed: root.usageStorageError
+              hasPercentage: deviceColumn.modelData.percentage !== null
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
             }
             PanelSeparator { foreground: root.bar.foreground }
 
@@ -738,78 +816,49 @@ Panel {
           onClicked: root.technicalDetails = !root.technicalDetails
         }
 
+        PanelSeparator { visible: root.calibrationShown; foreground: root.bar.foreground }
+        CalibrationSection {
+          id: calibrationSection
+          visible: root.calibrationShown
+          width: parent.width
+          status: calibrationControl.status
+          confirming: calibrationControl.confirming
+          busy: calibrationControl.busy
+          cursorRow: root.cursorActive ? root.focusRow : ""
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          onActivated: function(row) { root.activateRow(row) }
+          onRowHovered: function(row) { root.hoverRow(row) }
+        }
+
+        PanelSeparator { foreground: root.bar.foreground }
+        DiagnosisSection {
+          id: diagnosisSection
+          width: parent.width
+          phase: diagnosisControl.phase
+          report: diagnosisControl.text
+          agentName: diagnosisControl.agentName
+          cursorRow: root.cursorActive ? root.focusRow : ""
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          onActivated: function(row) { root.activateRow(row) }
+          onRowHovered: function(row) { root.hoverRow(row) }
+        }
+
       }
       }
     }
   }
 
-  component MetricCard: Rectangle {
-    id: metric
-    property string label: ""
-    property string value: ""
-    implicitHeight: metricContent.implicitHeight + Style.space(24)
-    radius: Style.cornerRadius
-    color: Qt.rgba(root.bar.foreground.r, root.bar.foreground.g, root.bar.foreground.b, 0.045)
-    Column {
-      id: metricContent
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.margins: Style.space(12)
-      spacing: Style.space(6)
-      Text {
-        width: parent.width
-        text: metric.label
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        color: root.bar.foreground
-        opacity: 0.6
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Text {
-        width: parent.width
-        text: metric.value
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
-      }
-    }
+  component MetricCard: Metric {
+    foreground: root.bar.foreground
+    fontFamily: root.bar.fontFamily
   }
 
-  component DetailLine: Item {
-    id: line
-    property string label: ""
-    property string value: ""
-    width: parent.width
-    implicitHeight: Math.max(lineLabel.implicitHeight, lineValue.implicitHeight)
-    Text {
-      id: lineLabel
-      width: parent.width * 0.45
-      text: line.label
-      textFormat: Text.PlainText
-      wrapMode: Text.Wrap
-      color: root.bar.foreground
-      opacity: 0.6
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
-    Text {
-      id: lineValue
-      anchors.right: parent.right
-      width: parent.width * 0.52
-      horizontalAlignment: Text.AlignRight
-      text: line.value
-      textFormat: Text.PlainText
-      wrapMode: Text.WrapAnywhere
-      color: root.bar.foreground
-      opacity: line.value === strings.t("unavailable") ? 0.4 : 1
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.bodySmall
-    }
+  component DetailLine: Detail {
+    dimmed: value === strings.t("unavailable")
+    foreground: root.bar.foreground
+    fontFamily: root.bar.fontFamily
   }
 
   component CapacityReading: Column {

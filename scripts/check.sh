@@ -35,10 +35,11 @@ if [[ -z $qml_formatter && -x /usr/lib/qt6/bin/qmlformat ]]; then
   qml_formatter=/usr/lib/qt6/bin/qmlformat
 fi
 if [[ -n $qml_formatter ]]; then
-  "$qml_formatter" -n Panel.qml >/dev/null
-  "$qml_formatter" -n UsageChart.qml >/dev/null
-  "$qml_formatter" -n SmoothWheel.qml >/dev/null
+  for file in *.qml; do
+    "$qml_formatter" -n "$file" >/dev/null
+  done
   echo 'QML syntax: OK'
 else
   echo 'qmlformat unavailable: QML syntax check skipped.'
 fi
+bash scripts/test-qml.sh

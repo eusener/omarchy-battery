@@ -58,18 +58,26 @@ Item {
       Rectangle {
         required property var modelData
         required property int index
-        readonly property real slotWidth: plot.width / 24
-        readonly property real timeScale: chart.elapsed > 0 ? (plot.width - slotWidth) / chart.elapsed : 0
-        readonly property real previousGap: index > 0 ? (modelData.elapsed - chart.points[index - 1].elapsed) * timeScale : slotWidth
-        readonly property real nextGap: index < chart.points.length - 1 ? (chart.points[index + 1].elapsed - modelData.elapsed) * timeScale : slotWidth
-        // Time determines position; compacting old observations cannot compress time.
-        x: modelData.elapsed * timeScale
+        readonly property real slotWidth: plot.width / Math.max(1, chart.points.length)
+        // Equal slices of active time; a slice without readings stays empty.
+        visible: modelData !== null
+        x: (chart.LayoutMirroring.enabled ? chart.points.length - 1 - index : index) * slotWidth
         y: plot.height - height
-        width: Math.max(1, Math.min(slotWidth, previousGap, nextGap) - Style.space(3))
-        height: plot.height * Math.max(0, Math.min(100, modelData.percentage)) / 100
+        width: Math.max(1, Math.min(slotWidth - Style.space(3), Style.space(28)))
+        height: modelData ? plot.height * Math.max(0, Math.min(100, modelData.percentage)) / 100 : 0
         radius: Style.space(2)
         color: chart.foreground
         opacity: index === chart.points.length - 1 ? 1 : 0.55
+      }
+    }
+    Repeater {
+      model: UsageModel.suspendMarks(chart.session)
+      Rectangle {
+        required property real modelData
+        x: Math.round((plot.width - width) * (chart.LayoutMirroring.enabled ? 1 - modelData : modelData))
+        width: Style.space(2)
+        height: plot.height
+        color: Commons.Color.accent
       }
     }
   }

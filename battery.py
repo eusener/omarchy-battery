@@ -1,7 +1,17 @@
 """Read physical battery telemetry locally; never infer a part number or brand."""
+import hashlib
 import json
 import math
 from pathlib import Path
+
+
+def identity(name, *fields):
+    """Hash of what the firmware says; never stores the serial number readably."""
+    known = [field for field in fields if field]
+    if not known:
+        return name
+    text = json.dumps([field or '' for field in fields], ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def collect(root=Path('/sys/class/power_supply')):
@@ -43,7 +53,11 @@ def collect(root=Path('/sys/class/power_supply')):
             percentage = capacities['now'] / full * 100
         if percentage is not None and not 0 <= percentage <= 100:
             percentage = None
+        identifiers = [read('manufacturer'), read('model_name'), read('serial_number')]
         batteries.append(dict(
+            battery_id=identity(device.name, *identifiers),
+            identity_fields=sum(1 for field in identifiers if field),
+            forced_discharge='[force-discharge]' in (read('charge_behaviour') or ''),
             percentage=percentage, status=read('status'),
             name=device.name, manufacturer=read('manufacturer'),
             brand=read('brand'), model=read('model_name'),
@@ -55,6 +69,10 @@ def collect(root=Path('/sys/class/power_supply')):
             power=power / 1e6 if power is not None else None,
             temperature=temperature / 10 if temperature is not None else None,
         ))
+    ids = [battery['battery_id'] for battery in batteries]
+    for battery in batteries:
+        if ids.count(battery['battery_id']) > 1:
+            battery['battery_id'] = identity(battery['name'], battery['battery_id'], battery['name'])
     return batteries
 
 

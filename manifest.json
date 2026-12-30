@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "eusener.power",
   "name": "Omarchy Battery",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Eusener Castilho; based on Omarchy",
-  "description": "Local battery health, measured runtime and discharge chart",
+  "description": "Battery health, measured runtime, charge limit and AI-explained diagnosis",
   "kinds": [
     "bar-widget"
   ],

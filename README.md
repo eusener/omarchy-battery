@@ -12,21 +12,25 @@ aparência acompanha o tema, a fonte e a escala da sua instalação.*
 ## Recursos
 
 - Resumo de saúde, desgaste e ciclos de carga.
-- Tempo real de uso fora da tomada e gráfico de barras de percentual × tempo.
-- Registro em segundo plano, descontando a suspensão, com a última sessão salva localmente.
+- Tempo real de uso fora da tomada, consumo médio e gráfico de percentual × tempo.
+- Registro em segundo plano, com a suspensão medida à parte e o histórico separado por bateria.
 - Tempo médio de uso entre recargas, calculado com as últimas sessões concluídas.
 - Capacidade de projeto, capacidade máxima atual e carga restante na mesma escala.
 - Fabricante e modelo visíveis no resumo.
 - Detalhes técnicos: marca, part number, número de série, tecnologia, tensão,
   potência e temperatura, quando informados pelo driver.
 - Múltiplas baterias internas, inclusive drivers que fornecem capacidade em mAh.
+- Limite de carga manual ou automático, com o motivo da decisão.
 - Perfis de energia e opção de mostrar a porcentagem na barra.
 - Português e inglês; números seguem o idioma do Omarchy.
-- Leitura local de `/sys/class/power_supply`, sem rede e sem privilégios.
+- Leitura local de `/sys/class/power_supply`, sem privilégios. O plugin não acessa a
+  rede; só o diagnóstico com IA, quando você confirma, passa dados ao seu agente.
+- Diagnóstico completo, explicado pelo agente de IA padrão do Omarchy.
 
 ## Compatibilidade e dependências
 
-Desenvolvido e validado com **Omarchy 4.5.0-3**, usando o Omarchy Shell/Quickshell.
+Desenvolvido com **Omarchy 4.5** e **4.6**, usando o Omarchy Shell/Quickshell. O
+limite de carga exige o 4.6.
 Não é um módulo Waybar. Versões anteriores que não fornecem as APIs abaixo não
 são suportadas; versões futuras podem exigir ajustes por usar componentes do shell.
 
@@ -95,7 +99,9 @@ remover: o comando de remoção apaga clones Git após confirmação.
 | Alternar porcentagem na barra | Clique direito no ícone |
 | Mostrar ou ocultar detalhes técnicos | Botão “Detalhes técnicos” ou tecla **D** |
 | Rolar o painel | Roda do mouse, touchpad ou **Page Up / Page Down** |
-| Escolher perfil de energia | Clique ou setas e **Enter** |
+| Percorrer os controles | Setas para cima e para baixo |
+| Escolher perfil de energia | Clique ou setas laterais e **Enter** |
+| Acionar o controle destacado | **Enter** |
 | Fechar | **Esc** |
 
 O painel consulta os detalhes das baterias ao abrir e a cada cinco segundos
@@ -111,21 +117,28 @@ descontando a suspensão. Bloquear a tela ou ficar sem digitar não pausa a
 contagem: o computador continua usando a bateria.
 
 O gráfico mostra o **percentual restante na vertical (0–100%)** e o **tempo de
-uso acumulado na horizontal**. As barras correspondem a leituras reais; não há
-projeção de autonomia. Sessões longas têm as amostras antigas compactadas e
-exibem até 24 barras, preservando as leituras inicial e final.
+uso acumulado na horizontal**, em até 24 intervalos iguais. Cada barra é a última
+leitura real do intervalo; um intervalo sem leituras fica vazio. Uma linha
+colorida marca cada suspensão, e a legenda informa quanto tempo ela durou e
+quanta carga consumiu.
 
-Ao lado do tempo medido, “Média entre recargas” mostra a duração média das
-últimas sessões concluídas na bateria (até 10). Sessões com menos de 5 minutos
-fora da tomada não entram na média.
+“Consumo médio” é a queda por hora de uso, sem contar a suspensão. “Média entre
+recargas” é a duração média das últimas sessões concluídas (até 10). Ficam de
+fora as sessões com menos de 5 minutos e aquelas em que mais da metade da carga
+foi gasta com o computador suspenso.
 
 Reconectar o carregador encerra a sessão e mantém o resultado visível. A próxima
 desconexão começa um registro novo; a sessão anterior passa para o histórico
-usado na média. O arquivo local
-`$XDG_STATE_HOME/omarchy-battery/usage.json` (por padrão,
-`~/.local/state/omarchy-battery/usage.json`) guarda a sessão atual ou a última
-sessão por bateria e um resumo (duração e carga inicial/final) das 10 sessões
-anteriores; não contém número de série e não é enviado à rede.
+usado na média. O histórico acompanha a **bateria física**: ao trocar de bateria,
+o painel mostra só as sessões da que está instalada. Duas baterias do mesmo
+modelo e sem número de série não podem ser distinguidas quando usadas
+alternadamente.
+
+O arquivo local `$XDG_STATE_HOME/omarchy-battery/usage-v2.json` (por padrão, em
+`~/.local/state/`) guarda a sessão atual ou a última por bateria e um resumo das
+10 anteriores. Ele não contém o número de série e não é enviado à rede. O
+`usage.json` da versão 1.1 fica intocado, mas não é usado, porque não informa de
+qual bateria veio cada sessão.
 
 O registro depende do plugin carregado no shell. Ao ativá-lo já fora da tomada,
 o painel informa que a medição começou na primeira leitura disponível. Uma
@@ -134,6 +147,61 @@ de 90 segundos de tempo ligado sem leituras inicia uma medição parcial. Mudan�
 de energia durante a suspensão ou com o shell parado podem não ser observadas.
 A precisão das transições segue a atualização do UPower e a amostragem de até
 30 segundos. O histórico anterior à instalação não pode ser recuperado.
+
+### Limite de carga
+
+Manter a bateria sempre em 100% acelera o desgaste. Quando o hardware aceita, o
+painel controla o limite oferecido pelo UPower (em muitos notebooks, 80%):
+
+| Controle | Efeito |
+|---|---|
+| Limitar a 80% | Liga ou desliga o limite |
+| Carregar até 100% uma vez | Completa a carga; o limite volta ao terminar ou ao desconectar |
+| Decidir automaticamente | O plugin escolhe entre limitar e liberar 100% e mostra o motivo |
+
+O modo automático começa desligado. Ele decide ao ser ligado, ao iniciar na
+tomada, ao conectar o carregador, ao completar 24 h na tomada e ao terminar uma
+calibração:
+
+1. Com 24 h ou mais na tomada, liga o limite. A suspensão na tomada conta; o
+   computador desligado não soma nem zera; usar a bateria zera.
+2. Com menos de 3 sessões registradas, não muda nada.
+3. Se 2 das últimas 5 sessões gastaram mais de 60 pontos percentuais, libera 100%.
+4. Caso contrário, liga o limite.
+
+Mudar o limite pelo painel volta ao modo manual. Mudanças feitas por outro
+comando valem até a próxima decisão. Nada disso pede senha.
+
+O painel mostra o que está em vigor no hardware. O UPower informa “80%” mesmo com
+o limite desligado, e as linhas `START_CHARGE_THRESH_BAT0` e
+`STOP_CHARGE_THRESH_BAT0` do `/etc/tlp.conf` só valem sem o `#` na frente e com o
+TLP em uso. Se você configurar o limite pelo TLP, mantenha o modo manual aqui
+para que os dois não disputem o controle.
+
+A seção exige o comando `omarchy-battery-limit`, presente no Omarchy 4.6. Sem ele
+ou sem suporte no hardware, ela não aparece.
+
+### Diagnóstico com IA
+
+**Gerar relatório** reúne as leituras da bateria, o limite de carga, as sessões de
+uso, o consumo em suspensão, as calibrações, a versão do sistema e as últimas 10
+inicializações que terminaram sem desligamento normal. A coleta só lê: não muda
+nada e não pede senha.
+
+O painel mostra o texto completo e o nome do agente antes do envio. Você pode
+enviar, copiar ou fechar. O texto enviado é idêntico ao da prévia, e cada
+relatório precisa de uma nova confirmação. Se o agente padrão mudar depois da
+prévia, o painel pede para confirmar de novo.
+
+- Ficam de fora: número de série, identificador interno, nome do computador, seu
+  usuário, caminhos, redes e mensagens do registro do sistema.
+- O agente abre em um terminal pelo `omarchy-agent`, com as permissões que você
+  configurou no Omarchy. O texto pede que ele só explique, mas o plugin não tem
+  como impor isso.
+- O agente pode enviar o texto ao serviço dele e guardá-lo no histórico.
+- Um desligamento abrupto não prova que a bateria falhou.
+
+O agente é o de `omarchy default agent`. Sem nenhum escolhido, ainda dá para copiar.
 
 ### O que significam as capacidades
 
@@ -161,6 +229,9 @@ como `scope=Device` são ignoradas. Em máquinas sem bateria, o widget fica ocul
 ```bash
 omarchy plugin update eusener.power
 ```
+
+Se o painel continuar igual, reinicie o shell com `omarchy restart shell`: ele pode
+manter a versão anterior em memória.
 
 Salve alterações locais antes de atualizar. O plugin não atualiza o Omarchy nem
 instala dependências automaticamente.
